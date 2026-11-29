@@ -86,6 +86,7 @@ exponential backoff starting at one second. After three unsuccessful attempts,
 the job remains in the failed queue for inspection. A permanent SMTP rejection
 (a 5xx reply) moves the job directly to the failed queue. Retries provide at-least-once
 delivery: an ambiguous SMTP failure can result in a duplicate email.
+Redis retains the 1,000 most recent completed jobs for inspection.
 
 ## API Example
 

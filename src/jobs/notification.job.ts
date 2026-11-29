@@ -10,6 +10,7 @@ export const notificationQueue = new Queue("notifications", {
   },
   defaultJobOptions: {
     attempts: 3,
+    removeOnComplete: 1000,
     backoff: {
       type: "exponential",
       delay: 1000,
