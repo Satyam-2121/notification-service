@@ -24,11 +24,22 @@ const worker = new Worker(
     }
 
     console.log(
-      `Email sent to ${to}`
+      `Notification job ${job.id} delivered`
     );
   },
   { connection }
 );
+
+worker.on("failed", (job, error) => {
+  console.error(
+    `Notification job ${job?.id ?? "unknown"} failed on attempt ${job?.attemptsMade ?? "unknown"}:`,
+    error.message,
+  );
+});
+
+worker.on("error", (error) => {
+  console.error("Notification worker error:", error.message);
+});
 
 let shuttingDown = false;
 async function shutdown() {
