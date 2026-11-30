@@ -1,5 +1,5 @@
 import express, { type ErrorRequestHandler } from "express";
-import { isNotificationQueueReady } from "./jobs/notification.job";
+import { isNotificationQueueReady, notificationQueue } from "./jobs/notification.job";
 import notificationRoutes from "./routes/notification.route";
 
 const app = express();
@@ -32,6 +32,28 @@ app.get("/", (req, res) => {
   
 const port = Number(process.env.PORT ?? 3000);
 
-app.listen(port, () => {
+const server = app.listen(port, () => {
   console.log(`Server running on port ${port}`);
 });
+
+let shuttingDown = false;
+function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  server.close(async (error) => {
+    if (error) {
+      console.error("Could not close notification API server:", error);
+      process.exitCode = 1;
+    }
+    try {
+      await notificationQueue.close();
+    } catch (error) {
+      console.error("Could not close notification queue:", error);
+      process.exitCode = 1;
+    }
+  });
+}
+
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
