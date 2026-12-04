@@ -114,7 +114,7 @@ Response:
 
 ## Running Locally
 
-Install dependencies:
+With Node.js 20 or newer, install dependencies:
 
 ```bash
 npm install
