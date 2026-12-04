@@ -11,6 +11,8 @@ const handleJsonErrors: ErrorRequestHandler = (error, _req, res, next) => {
     res.status(400).json({ error: "Invalid JSON request body" });
   } else if (error.type === "entity.too.large") {
     res.status(413).json({ error: "Request body is too large" });
+  } else if (error.type === "charset.unsupported" || error.type === "encoding.unsupported") {
+    res.status(415).json({ error: "Unsupported JSON charset or content encoding" });
   } else {
     next(error);
   }
