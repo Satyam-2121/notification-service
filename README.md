@@ -117,7 +117,7 @@ Response:
 With Node.js 20 or newer, install dependencies:
 
 ```bash
-npm install
+npm ci
 ```
 
 Start Redis:
@@ -126,13 +126,15 @@ Start Redis:
 redis-server
 ```
 
-Create a `.env` file in the project root with the Gmail account and app
-password used to send notifications:
+Copy the example configuration from the project root:
 
-```env
-EMAIL_USER=your-email@gmail.com
-EMAIL_PASS=your-app-password
+```sh
+cp .env.example .env
 ```
+
+Fill in `EMAIL_USER` and `EMAIL_PASS` with the Gmail account and app password
+used for notifications. The worker refuses to start while either is blank.
+The API can accept jobs without those credentials if Redis is ready.
 
 The worker loads this file when it starts. Keep the credentials private.
 `.env` is excluded from Git. The API and worker connect to Redis at
