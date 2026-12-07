@@ -144,12 +144,12 @@ environment or in `.env` to use a different address.
 Start API:
 
 ```bash
-npx ts-node-dev src/app.ts
+npm start
 ```
 
 The API listens on port 3000 by default. Set the `PORT` environment variable
 when your hosting platform assigns a different port, for example
-`PORT=8080 npx ts-node-dev src/app.ts`.
+`PORT=8080 npm start`.
 
 `GET /` reports that the API is running. Use `GET /ready` to check
 whether the notification queue is connected to Redis. It returns HTTP
@@ -158,7 +158,7 @@ whether the notification queue is connected to Redis. It returns HTTP
 Start Worker:
 
 ```bash
-npx ts-node-dev src/worker.ts
+npm run worker
 ```
 
 ## Tests

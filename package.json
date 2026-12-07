@@ -4,6 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "start": "ts-node src/app.ts",
+    "worker": "ts-node src/worker.ts",
     "test": "node --test -r ts-node/register tests/*.test.cjs",
     "test:integration": "node --test -r ts-node/register tests/*.integration.cjs"
   },
