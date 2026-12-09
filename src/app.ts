@@ -23,9 +23,14 @@ app.use(handleJsonErrors);
 app.use("/notify", notificationRoutes);
 
 app.get("/ready", async (_req, res) => {
-  const ready = await isNotificationQueueReady();
   res.set("Cache-Control", "no-store");
-  return res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "unavailable" });
+  try {
+    const ready = await isNotificationQueueReady();
+    return res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "unavailable" });
+  } catch (error) {
+    console.error("Notification queue readiness check failed:", error);
+    return res.status(503).json({ status: "unavailable" });
+  }
 });
 
 app.get("/", (req, res) => {
