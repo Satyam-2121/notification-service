@@ -7,7 +7,7 @@ const vm = require("node:vm");
 const express = require("express");
 const ts = require("typescript");
 
-test("notification readiness stays non-cacheable JSON during queue errors", async (t) => {
+test("notification readiness recovers on the same server after queue errors", async (t) => {
   const source = readFileSync(path.join(__dirname, "../src/app.ts"), "utf8");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true },
@@ -36,7 +36,7 @@ test("notification readiness stays non-cacheable JSON during queue errors", asyn
   });
   t.after(() => new Promise(resolve => server.close(resolve)));
   const url = "http://127.0.0.1:" + server.address().port + "/ready";
-  for (const [next, status] of [["ready", 200], ["unavailable", 503], ["error", 503]]) {
+  for (const [next, status] of [["ready", 200], ["unavailable", 503], ["error", 503], ["ready", 200]]) {
     state = next;
     const response = await fetch(url);
     assert.equal(response.status, status);
