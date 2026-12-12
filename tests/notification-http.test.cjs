@@ -8,7 +8,7 @@ const express = require("express");
 const ts = require("typescript");
 const { NotificationSchema } = require("../src/schemas/notification.schema");
 
-test("notification API distinguishes queue acceptance from queue unavailability", async (t) => {
+test("notification API separates validation, queue acceptance and queue outages", async (t) => {
   const source = readFileSync(path.join(__dirname, "../src/routes/notification.route.ts"), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
@@ -44,11 +44,23 @@ test("notification API distinguishes queue acceptance from queue unavailability"
   t.after(() => new Promise((resolve) => server.close(resolve)));
 
   const input = { type: "email", to: "test@example.com", subject: "Example", message: "Hello" };
-  const post = () => fetch(`http://127.0.0.1:${server.address().port}/notify`, {
+  const post = (payload = input) => fetch(`http://127.0.0.1:${server.address().port}/notify`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(input),
+    body: JSON.stringify(payload),
   });
+
+  for (const invalid of [
+    { ...input, to: "not-an-email" },
+    { ...input, subject: " " },
+    { ...input, type: "sms" },
+  ]) {
+    const response = await post(invalid);
+    assert.equal(response.status, 400);
+    const { error } = await response.json();
+    assert.ok(Object.keys(error.fieldErrors).length > 0);
+  }
+  assert.deepEqual(jobs, [], "invalid notifications never reach the queue");
 
   const queued = await post();
   assert.equal(queued.status, 202);
