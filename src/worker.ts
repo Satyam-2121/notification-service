@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { UnrecoverableError, Worker } from "bullmq";
 import { connection } from "./queue";
-import { sendEmail } from "./services/email.service";
+import { closeEmailTransport, sendEmail } from "./services/email.service";
 
 const worker = new Worker(
   "notifications",
@@ -51,6 +51,13 @@ async function shutdown() {
   } catch (error) {
     console.error("Could not close notification worker:", error);
     process.exitCode = 1;
+  } finally {
+    try {
+      closeEmailTransport();
+    } catch (error) {
+      console.error("Could not close notification email transport:", error);
+      process.exitCode = 1;
+    }
   }
 }
 

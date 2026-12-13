@@ -7,7 +7,10 @@ const vm = require("node:vm");
 const { UnrecoverableError } = require("bullmq");
 const ts = require("typescript");
 
-test("the notification worker retries transient errors but stops on permanent SMTP failures", async () => {
+function loadWorker(hooks = {}) {
+  const signals = new Map();
+  const errors = [];
+  const process = { on(signal, fn) { signals.set(signal, fn); } };
   let processJob;
   let deliveryError;
   const deliveries = [];
@@ -17,6 +20,7 @@ test("the notification worker retries transient errors but stops on permanent SM
       assert.equal(queueName, "notifications");
       processJob = processor;
     }
+    async close() { return hooks.closeWorker?.(); }
   }
   const source = readFileSync(join(__dirname, "../src/worker.ts"), "utf8");
   const { outputText } = ts.transpileModule(source, {
@@ -25,14 +29,14 @@ test("the notification worker retries transient errors but stops on permanent SM
   vm.runInNewContext(outputText, {
     exports: {},
     Error,
-    process: { on() {} },
-    console: { log() {} },
+    process,
+    console: { log() {}, error(...args) { errors.push(args); } },
     require(name) {
       if (name === "dotenv/config") return {};
       if (name === "bullmq") return { Worker, UnrecoverableError };
       if (name === "./queue") return { connection: {} };
       if (name === "./services/email.service") {
-        return { async sendEmail(...args) {
+        return { closeEmailTransport: () => hooks.closeTransport?.(), async sendEmail(...args) {
           if (deliveryError) throw deliveryError;
           deliveries.push(args);
         } };
@@ -41,15 +45,51 @@ test("the notification worker retries transient errors but stops on permanent SM
     },
   });
 
+  return { processJob, deliveries, signals, process, errors, fail(error) { deliveryError = error; } };
+}
+
+test("the notification worker retries transient errors but stops on permanent SMTP failures", async () => {
+  const { processJob, deliveries, fail } = loadWorker();
   const job = { id: "test", data: { to: "recipient@example.test", subject: "Hello", message: "Message" } };
   await processJob(job);
   assert.deepEqual(deliveries, [["recipient@example.test", "Hello", "Message"]]);
 
   const temporary = Object.assign(new Error("Try again later"), { responseCode: 421 });
-  deliveryError = temporary;
+  fail(temporary);
   await assert.rejects(() => processJob(job), error => error === temporary);
 
-  deliveryError = Object.assign(new Error("Mailbox unavailable"), { responseCode: 550 });
+  fail(Object.assign(new Error("Mailbox unavailable"), { responseCode: 550 }));
   await assert.rejects(() => processJob(job), error =>
     error instanceof UnrecoverableError && error.message === "Mailbox unavailable");
+});
+
+
+test("notification shutdown drains jobs before closing the SMTP connection", async () => {
+  const steps = [];
+  let finish;
+  const { signals } = loadWorker({
+    closeWorker() {
+      steps.push("draining");
+      return new Promise(resolve => { finish = resolve; });
+    },
+    closeTransport() { steps.push("transport closed"); },
+  });
+  const stopping = signals.get("SIGTERM")();
+  await signals.get("SIGINT")();
+  assert.deepEqual(steps, ["draining"]);
+  finish();
+  await stopping;
+  assert.deepEqual(steps, ["draining", "transport closed"]);
+});
+
+test("notification shutdown still closes SMTP when draining fails", async () => {
+  let closed = false;
+  const { signals, process, errors } = loadWorker({
+    closeWorker() { throw new Error("Redis disconnected"); },
+    closeTransport() { closed = true; },
+  });
+  await signals.get("SIGTERM")();
+  assert.equal(closed, true);
+  assert.equal(process.exitCode, 1);
+  assert.equal(errors[0][0], "Could not close notification worker:");
 });

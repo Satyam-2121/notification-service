@@ -29,3 +29,8 @@ export async function sendEmail(
     text: message,
   });
 }
+
+
+export function closeEmailTransport() {
+  transporter.close();
+}
