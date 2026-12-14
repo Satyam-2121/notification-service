@@ -3,6 +3,7 @@ const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { mkdtemp, rm } = require("node:fs/promises");
 const net = require("node:net");
+const express = require("express");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { before, after, test } = require("node:test");
@@ -14,6 +15,7 @@ let queue;
 let events;
 let worker;
 const attempts = new Map();
+let holdDelivery;
 
 before(async () => {
   const socket = net.createServer();
@@ -57,6 +59,7 @@ before(async () => {
 
   events = new QueueEvents("notifications", { connection });
   worker = new Worker("notifications", async (job) => {
+    if (holdDelivery && job.data.subject === "Hold delivery") await holdDelivery;
     const count = (attempts.get(job.id) || 0) + 1;
     attempts.set(job.id, count);
     if (count <= job.data.failures) throw new Error("Temporary SMTP failure");
@@ -97,4 +100,51 @@ test("stops retrying a persistent failure after three attempts", async () => {
   await assert.rejects(job.waitUntilFinished(events, 10000), /Temporary SMTP failure/);
   assert.equal(attempts.get(job.id), 3);
   assert.equal(await job.getState(), "failed");
+});
+
+
+test("a slow delivery does not block a second HTTP enqueue", { timeout: 15000 }, async () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/notify", require("../src/routes/notification.route").default);
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const endpoint = `http://127.0.0.1:${server.address().port}/notify`;
+  const post = subject => fetch(endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ type: "email", to: "test@example.test", subject, message: "Local test" }),
+    signal: AbortSignal.timeout(4000),
+  });
+
+  let release;
+  holdDelivery = new Promise(resolve => { release = resolve; });
+  try {
+    const first = await post("Hold delivery");
+    assert.equal(first.status, 202);
+    const { jobId: firstId } = await first.json();
+    const firstJob = await queue.getJob(firstId);
+    assert.ok(firstJob);
+    const deadline = Date.now() + 4000;
+    while (await firstJob.getState() !== "active" && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.equal(await firstJob.getState(), "active");
+
+    const second = await post("Queue behind the first delivery");
+    assert.equal(second.status, 202);
+    const { status, jobId: secondId } = await second.json();
+    assert.equal(status, "queued");
+    assert.notEqual(secondId, firstId);
+    const secondJob = await queue.getJob(secondId);
+    assert.ok(secondJob);
+    assert.equal(await secondJob.getState(), "waiting");
+    const completed = Promise.all([firstJob, secondJob].map(job => job.waitUntilFinished(events, 5000)));
+    release();
+    assert.deepEqual(await completed, ["delivered", "delivered"]);
+  } finally {
+    release();
+    holdDelivery = undefined;
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
 });

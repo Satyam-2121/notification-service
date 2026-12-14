@@ -153,7 +153,13 @@ when your hosting platform assigns a different port, for example
 
 `GET /` reports that the API is running. Use `GET /ready` to check
 whether the notification queue is connected to Redis. It returns HTTP
-503 while the queue is initializing or reconnecting.
+503 while the queue is initializing or reconnecting. Readiness does not
+measure SMTP health, available workers, or backlog.
+
+A `202 Accepted` response and a job ID confirm Redis accepted the work,
+not that the email was delivered. If the worker is busy, new jobs can wait
+in Redis. The 1,000-job limit applies to completed history, not to
+pending work.
 
 Start Worker:
 
