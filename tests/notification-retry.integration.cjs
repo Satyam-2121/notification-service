@@ -90,6 +90,18 @@ test("delivers a notification after transient delivery failures", async () => {
   assert.equal(attempts.get(job.id), 3);
 });
 
+test("the API producer stores the bounded completed-job history policy in Redis", async () => {
+  const { enqueueNotification } = require("../src/jobs/notification.job");
+  const job = await enqueueNotification({
+    type: "email", to: "history@example.com", subject: "History", message: "Test",
+  });
+  assert.equal(await job.waitUntilFinished(events, 10000), "delivered");
+  const storedJob = await queue.getJob(job.id);
+  assert.ok(storedJob, "a recently completed job remains available for inspection");
+  assert.equal(await storedJob.getState(), "completed");
+  assert.equal(storedJob.opts.removeOnComplete, 1000);
+});
+
 test("the production queue handles connection error events", () => {
   assert.ok(queue.listenerCount("error") > 0);
   assert.doesNotThrow(() => queue.emit("error", new Error("Redis unavailable")));
