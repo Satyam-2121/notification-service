@@ -27,7 +27,7 @@ test("notification Redis port defaults locally and rejects invalid overrides", (
   assert.equal(loadPort(), 6379);
   assert.equal(loadPort("  "), 6379);
   assert.equal(loadPort(" 6380 "), 6380);
-  for (const value of ["0", "-1", "65536", "1.5", "invalid"]) {
+  for (const value of ["0", "-1", "65536", "1.5", "invalid", "0x18eb", "6.379e3", "+6379"]) {
     assert.throws(() => loadPort(value), /REDIS_PORT must be an integer between 1 and 65535/);
   }
 });
