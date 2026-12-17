@@ -170,9 +170,21 @@ npm run worker
 ## Tests
 
 Run validation tests with `npm test` and TypeScript checks with `npx tsc --noEmit`.
-Run `npm run test:integration` to verify delivery retries against a temporary,
-isolated Redis server. The integration tests require `redis-server` on your PATH,
-start and stop it automatically, and do not send real emails.
+Run `npm run test:integration` to check retries and queue behavior against an
+isolated Redis instance. The tests start and stop Redis automatically and
+require `redis-server` on your PATH. No SMTP credentials or real mail are used.
+
+To see how the API handles a slow delivery, run this from the repo root after
+`npm ci`:
+
+```sh
+node --test --test-name-pattern="^a slow delivery does not block a second HTTP enqueue$" -r ts-node/register tests/notification-retry.integration.cjs
+```
+
+The test pauses a fake worker while it handles the first job. A second request
+still returns HTTP 202 and its job waits in Redis. Releasing the first job lets
+both finish. This demonstrates that enqueueing does not wait for delivery; it
+does not test SMTP or how much backlog the system can handle.
 
 ## What I Learned
 
@@ -185,7 +197,6 @@ start and stop it automatically, and do not send real emails.
 
 ## Future Improvements
 
-* Email delivery using Nodemailer
 * Dead Letter Queue (DLQ)
 * PostgreSQL integration
 * SMS notifications
