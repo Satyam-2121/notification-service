@@ -89,3 +89,37 @@ test("the notification API rejects malformed or unsupported JSON before routing"
   assert.equal((await post("{}")).status, 202);
   assert.equal(routed, 1);
 });
+
+test("notification API drains HTTP before closing its queue, even with repeated signals", async () => {
+  const source = readFileSync(path.join(__dirname, "../src/app.ts"), "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true },
+  });
+  const app = express();
+  const handlers = new Map();
+  const steps = [];
+  let drained;
+  app.listen = () => ({
+    close(callback) {
+      steps.push("HTTP closing");
+      drained = callback;
+    },
+  });
+  vm.runInNewContext(outputText, {
+    exports: {}, process: { env: {}, on(signal, handler) { handlers.set(signal, handler); } },
+    console,
+    require(name) {
+      if (name === "express") return Object.assign(() => app, { json: express.json });
+      if (name === "./routes/notification.route") return express.Router();
+      if (name === "./jobs/notification.job") {
+        return { notificationQueue: { async close() { steps.push("queue closing"); } } };
+      }
+      throw new Error("Unexpected import: " + name);
+    },
+  });
+  handlers.get("SIGTERM")();
+  handlers.get("SIGINT")();
+  assert.deepEqual(steps, ["HTTP closing"]);
+  await drained();
+  assert.deepEqual(steps, ["HTTP closing", "queue closing"]);
+});
