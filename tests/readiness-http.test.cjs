@@ -123,3 +123,37 @@ test("notification API drains HTTP before closing its queue, even with repeated 
   await drained();
   assert.deepEqual(steps, ["HTTP closing", "queue closing"]);
 });
+
+test("notification API still closes its queue after an HTTP close failure", async () => {
+  const source = readFileSync(path.join(__dirname, "../src/app.ts"), "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true },
+  });
+  const app = express();
+  const handlers = new Map();
+  const errors = [];
+  const process = { env: {}, on(signal, handler) { handlers.set(signal, handler); } };
+  let drained;
+  let attempts = 0;
+  app.listen = () => ({ close(callback) { drained = callback; } });
+  vm.runInNewContext(outputText, {
+    exports: {}, process, console: { error(message) { errors.push(message); } },
+    require(name) {
+      if (name === "express") return Object.assign(() => app, { json: express.json });
+      if (name === "./routes/notification.route") return express.Router();
+      if (name === "./jobs/notification.job") {
+        return { notificationQueue: { async close() { attempts++; throw new Error("queue close failed"); } } };
+      }
+      throw new Error("Unexpected import: " + name);
+    },
+  });
+  handlers.get("SIGTERM")();
+  await drained(new Error("HTTP close failed"));
+  handlers.get("SIGINT")();
+  assert.equal(attempts, 1);
+  assert.equal(process.exitCode, 1);
+  assert.deepEqual(errors, [
+    "Could not close notification API server:",
+    "Could not close notification queue:",
+  ]);
+});
