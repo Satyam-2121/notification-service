@@ -26,7 +26,7 @@ test("notification API separates validation, queue acceptance and queue outages"
         return { async enqueueNotification(job) {
           if (!available) throw new Error("Queue connection unavailable");
           jobs.push(job);
-          return { id: "42" };
+          return { id: String(41 + jobs.length) };
         } };
       }
       throw new Error(`Unexpected import: ${name}`);
@@ -72,4 +72,11 @@ test("notification API separates validation, queue acceptance and queue outages"
   assert.equal(unavailable.status, 503);
   assert.deepEqual(await unavailable.json(), { error: "Notification service temporarily unavailable" });
   assert.deepEqual(jobs, [input]);
+
+  available = true;
+  const followUp = { ...input, subject: "After recovery" };
+  const recovered = await post(followUp);
+  assert.equal(recovered.status, 202);
+  assert.deepEqual(await recovered.json(), { status: "queued", jobId: "43" });
+  assert.deepEqual(jobs, [input, followUp]);
 });
