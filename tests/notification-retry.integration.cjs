@@ -7,7 +7,7 @@ const express = require("express");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { before, after, test } = require("node:test");
-const { QueueEvents, Worker } = require("bullmq");
+const { QueueEvents, Worker, UnrecoverableError } = require("bullmq");
 
 let redis;
 let directory;
@@ -62,6 +62,7 @@ before(async () => {
     if (holdDelivery && job.data.subject === "Hold delivery") await holdDelivery;
     const count = (attempts.get(job.id) || 0) + 1;
     attempts.set(job.id, count);
+    if (job.data.permanentFailure) throw new UnrecoverableError("Permanent SMTP failure");
     if (count <= job.data.failures) throw new Error("Temporary SMTP failure");
     return "delivered";
   }, { connection });
@@ -114,6 +115,15 @@ test("stops retrying a persistent failure after three attempts", async () => {
   assert.equal(await job.getState(), "failed");
 });
 
+
+test("an unrecoverable delivery failure does not spend the retry budget", async () => {
+  const job = await queue.add("send", { permanentFailure: true });
+  await assert.rejects(job.waitUntilFinished(events, 10000), /Permanent SMTP failure/);
+  assert.equal(attempts.get(job.id), 1);
+  const persisted = await queue.getJob(job.id);
+  assert.equal(persisted.attemptsMade, 1);
+  assert.equal(await persisted.getState(), "failed");
+});
 
 test("a slow delivery does not block a second HTTP enqueue", { timeout: 15000 }, async () => {
   const app = express();
