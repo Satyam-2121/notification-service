@@ -11,7 +11,7 @@ function loadWorker(hooks = {}) {
   const signals = new Map();
   const errors = [];
   const process = { on(signal, fn) { signals.set(signal, fn); } };
-  let processJob;
+  let processJob, worker;
   let deliveryError;
   const deliveries = [];
   class Worker extends EventEmitter {
@@ -19,6 +19,7 @@ function loadWorker(hooks = {}) {
       super();
       assert.equal(queueName, "notifications");
       processJob = processor;
+      worker = this;
     }
     async close() { return hooks.closeWorker?.(); }
   }
@@ -45,7 +46,7 @@ function loadWorker(hooks = {}) {
     },
   });
 
-  return { processJob, deliveries, signals, process, errors, fail(error) { deliveryError = error; } };
+  return { worker, processJob, deliveries, signals, process, errors, fail(error) { deliveryError = error; } };
 }
 
 test("the notification worker retries transient errors but stops on permanent SMTP failures", async () => {
@@ -92,4 +93,21 @@ test("notification shutdown still closes SMTP when draining fails", async () => 
   assert.equal(closed, true);
   assert.equal(process.exitCode, 1);
   assert.equal(errors[0][0], "Could not close notification worker:");
+});
+
+test("notification worker handles connection errors and reports failed transport cleanup", async () => {
+  let closes = 0;
+  const { worker, signals, process, errors } = loadWorker({
+    closeTransport() {
+      closes++;
+      throw new Error("SMTP transport close failed");
+    },
+  });
+  assert.doesNotThrow(() => worker.emit("error", new Error("Redis disconnected")));
+  await signals.get("SIGTERM")();
+  await signals.get("SIGINT")();
+  assert.equal(closes, 1);
+  assert.equal(process.exitCode, 1);
+  assert.equal(errors[0][0], "Notification worker error:");
+  assert.equal(errors[1][0], "Could not close notification email transport:");
 });
