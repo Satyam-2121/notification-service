@@ -170,6 +170,9 @@ npm run worker
 ## Tests
 
 Run validation tests with `npm test` and TypeScript checks with `npx tsc --noEmit`.
+For a faster runtime-only test pass, use `TS_NODE_TRANSPILE_ONLY=1 npm test`
+on macOS/Linux. The explicit TypeScript source root supports this mode with
+TypeScript 6; run the separate typecheck as well.
 Run `npm run test:integration` to check retries and queue behavior against an
 isolated Redis instance. The tests start and stop Redis automatically and
 require `redis-server` on your PATH. No SMTP credentials or real mail are used.
