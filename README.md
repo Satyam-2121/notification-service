@@ -71,7 +71,7 @@ Workers consume jobs independently from the API server.
 
 ### Asynchronous Architecture
 
-The API responds immediately while the worker processes notifications in the background.
+The API responds after Redis confirms enqueueing, without waiting for delivery.
 
 ### Job Processing Flow
 
@@ -160,6 +160,13 @@ A `202 Accepted` response and a job ID confirm Redis accepted the work,
 not that the email was delivered. If the worker is busy, new jobs can wait
 in Redis. The 1,000-job limit applies to completed history, not to
 pending work.
+
+This demo API does not authenticate callers; keep it on a trusted private
+network and do not expose it as a public mail relay. Use a recipient address
+you control when testing delivery. A 503 or lost response means the API could
+not confirm enqueueing; it does not prove Redis never accepted the job. There
+is no client-supplied idempotency key, so blindly resubmitting an ambiguous
+request may cause duplicate notifications.
 
 Start Worker:
 
