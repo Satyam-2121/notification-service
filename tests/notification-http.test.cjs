@@ -53,6 +53,7 @@ test("notification API separates validation, queue acceptance and queue outages"
   for (const invalid of [
     { ...input, to: "not-an-email" },
     { ...input, subject: " " },
+    { ...input, subject: "Hello\r\nBcc: other@example.com" },
     { ...input, type: "sms" },
   ]) {
     const response = await post(invalid);
