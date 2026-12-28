@@ -36,6 +36,7 @@ function loadWorker(hooks = {}) {
       if (name === "dotenv/config") return {};
       if (name === "bullmq") return { Worker, UnrecoverableError };
       if (name === "./queue") return { connection: {} };
+      if (name === "./schemas/notification.schema") return require("../src/schemas/notification.schema");
       if (name === "./services/email.service") {
         return { closeEmailTransport: () => hooks.closeTransport?.(), async sendEmail(...args) {
           if (deliveryError) throw deliveryError;
@@ -51,7 +52,7 @@ function loadWorker(hooks = {}) {
 
 test("the notification worker retries transient errors but stops on permanent SMTP failures", async () => {
   const { processJob, deliveries, fail } = loadWorker();
-  const job = { id: "test", data: { to: "recipient@example.test", subject: "Hello", message: "Message" } };
+  const job = { id: "test", data: { type: "email", to: "recipient@example.test", subject: "Hello", message: "Message" } };
   await processJob(job);
   assert.deepEqual(deliveries, [["recipient@example.test", "Hello", "Message"]]);
 
@@ -110,4 +111,18 @@ test("notification worker handles connection errors and reports failed transport
   assert.equal(process.exitCode, 1);
   assert.equal(errors[0][0], "Notification worker error:");
   assert.equal(errors[1][0], "Could not close notification email transport:");
+});
+
+test("persisted invalid notifications fail permanently before reaching SMTP", async () => {
+  const { processJob, deliveries } = loadWorker();
+  const valid = { type: "email", to: "recipient@example.test", subject: "Hello", message: "Message" };
+  for (const data of [null, {}, { ...valid, type: "sms" },
+    { ...valid, to: "first@example.test,second@example.test" },
+    { ...valid, subject: "Hello\r\nBcc: other@example.test" }]) {
+    await assert.rejects(() => processJob({ id: "invalid", data }),
+      error => error instanceof UnrecoverableError && error.message === "Invalid notification job payload");
+  }
+  assert.deepEqual(deliveries, []);
+  await processJob({ id: "valid", data: valid });
+  assert.deepEqual(deliveries, [[valid.to, valid.subject, valid.message]]);
 });

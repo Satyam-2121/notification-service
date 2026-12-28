@@ -78,7 +78,7 @@ The API responds after Redis confirms enqueueing, without waiting for delivery.
 1. Client sends a notification request.
 2. API validates the payload with Zod.
 3. BullMQ adds the notification to Redis.
-4. Worker picks up the job.
+4. Worker picks up the job and revalidates the stored payload. Invalid jobs fail permanently without contacting SMTP.
 5. Worker processes the notification asynchronously.
 
 Transient delivery failures are retried up to two times after the initial attempt, with

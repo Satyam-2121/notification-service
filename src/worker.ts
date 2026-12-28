@@ -1,12 +1,18 @@
 import "dotenv/config";
 import { UnrecoverableError, Worker } from "bullmq";
 import { connection } from "./queue";
+import { NotificationSchema } from "./schemas/notification.schema";
 import { closeEmailTransport, sendEmail } from "./services/email.service";
 
 const worker = new Worker(
   "notifications",
   async (job) => {
-    const { to, subject, message } = job.data;
+    // Jobs may outlive API validation changes or arrive from another producer.
+    const parsed = NotificationSchema.safeParse(job.data);
+    if (!parsed.success) {
+      throw new UnrecoverableError("Invalid notification job payload");
+    }
+    const { to, subject, message } = parsed.data;
 
     try {
       await sendEmail(to, subject, message);
