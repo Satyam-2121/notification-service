@@ -170,3 +170,46 @@ test("a slow delivery does not block a second HTTP enqueue", { timeout: 15000 },
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
+
+// This final test swaps the synthetic retry processor for the actual production
+// worker entry point, with only SMTP replaced by an in-memory delivery fixture.
+test("production worker fails invalid persisted jobs once and accepts a subsequent valid job", { timeout: 15000 }, async () => {
+  await worker.close();
+  const vm = require("node:vm");
+  const fs = require("node:fs");
+  const ts = require("typescript");
+  const deliveries = [];
+  const source = fs.readFileSync(path.join(__dirname, "../src/worker.ts"), "utf8");
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
+  class TrackedWorker extends Worker {
+    constructor(...args) {
+      super(...args);
+      worker = this;
+    }
+  }
+  vm.runInNewContext(outputText, {
+    exports: {}, Error, process: { on() {} }, console: { log() {}, error() {} },
+    require(name) {
+      if (name === "dotenv/config") return {};
+      if (name === "bullmq") return { Worker: TrackedWorker, UnrecoverableError };
+      if (name === "./queue") return require("../src/queue");
+      if (name === "./schemas/notification.schema") return require("../src/schemas/notification.schema");
+      if (name === "./services/email.service") return {
+        async sendEmail(...args) { deliveries.push(args); },
+        closeEmailTransport() {},
+      };
+      throw new Error("Unexpected import " + name);
+    },
+  });
+  await worker.waitUntilReady();
+  const bad = await queue.add("send", { type: "email", to: "invalid", subject: "Bad", message: "Test" });
+  await assert.rejects(bad.waitUntilFinished(events, 5000), /Invalid notification job payload/);
+  const failed = await queue.getJob(bad.id);
+  assert.equal(failed.attemptsMade, 1);
+  assert.equal(await failed.getState(), "failed");
+  assert.deepEqual(deliveries, []);
+  const good = await queue.add("send", { type: "email", to: "valid@example.test", subject: "Valid", message: "Fixture" });
+  await good.waitUntilFinished(events, 5000);
+  assert.equal(await good.getState(), "completed");
+  assert.deepEqual(deliveries, [["valid@example.test", "Valid", "Fixture"]]);
+});
