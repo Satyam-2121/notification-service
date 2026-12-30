@@ -88,7 +88,9 @@ the job remains in the failed queue for inspection. A permanent SMTP rejection
 delivery: an ambiguous SMTP failure can result in a duplicate email.
 Each SMTP connection or greeting can take up to 10 seconds, and an idle
 SMTP connection closes after 60 seconds.
-Redis retains the 1,000 most recent completed jobs for inspection.
+Redis retains the 1,000 most recent completed jobs for inspection. A completed
+job means the SMTP transport accepted the message for sending; it does not
+confirm inbox delivery. The worker log uses the same distinction.
 
 ## API Example
 

@@ -30,7 +30,7 @@ const worker = new Worker(
     }
 
     console.log(
-      `Notification job ${job.id} delivered`
+      `Notification job ${job.id} accepted by SMTP (inbox delivery unconfirmed)`
     );
   },
   { connection }

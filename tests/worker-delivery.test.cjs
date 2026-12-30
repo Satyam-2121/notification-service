@@ -10,6 +10,7 @@ const ts = require("typescript");
 function loadWorker(hooks = {}) {
   const signals = new Map();
   const errors = [];
+  const logs = [];
   const process = { on(signal, fn) { signals.set(signal, fn); } };
   let processJob, worker;
   let deliveryError;
@@ -31,7 +32,7 @@ function loadWorker(hooks = {}) {
     exports: {},
     Error,
     process,
-    console: { log() {}, error(...args) { errors.push(args); } },
+    console: { log(...args) { logs.push(args); }, error(...args) { errors.push(args); } },
     require(name) {
       if (name === "dotenv/config") return {};
       if (name === "bullmq") return { Worker, UnrecoverableError };
@@ -47,7 +48,7 @@ function loadWorker(hooks = {}) {
     },
   });
 
-  return { worker, processJob, deliveries, signals, process, errors, fail(error) { deliveryError = error; } };
+  return { worker, processJob, deliveries, signals, process, errors, logs, fail(error) { deliveryError = error; } };
 }
 
 test("the notification worker retries transient errors but stops on permanent SMTP failures", async () => {
@@ -125,4 +126,13 @@ test("persisted invalid notifications fail permanently before reaching SMTP", as
   assert.deepEqual(deliveries, []);
   await processJob({ id: "valid", data: valid });
   assert.deepEqual(deliveries, [[valid.to, valid.subject, valid.message]]);
+});
+
+test("a successful worker log reports SMTP acceptance, not inbox delivery", async () => {
+  const { processJob, logs } = loadWorker();
+  await processJob({ id: "fixture", data: {
+    type: "email", to: "test@example.test", subject: "Test", message: "Fixture",
+  } });
+  assert.ok(logs.some(entry => entry.join(" ").includes("fixture accepted by SMTP (inbox delivery unconfirmed)")));
+  assert.ok(!logs.some(entry => /fixture delivered/.test(entry.join(" "))));
 });
