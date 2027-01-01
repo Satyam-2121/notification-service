@@ -171,6 +171,35 @@ test("a slow delivery does not block a second HTTP enqueue", { timeout: 15000 },
   }
 });
 
+test("production producer prunes old completed notifications but retains failures", { timeout: 30000 }, async () => {
+  const { enqueueNotification } = require("../src/jobs/notification.job");
+  const failure = await queue.add("send", { permanentFailure: true });
+  await assert.rejects(failure.waitUntilFinished(events, 5000), /Permanent SMTP failure/);
+
+  const first = await enqueueNotification({
+    type: "email", to: "test@example.test", subject: "Oldest fixture", message: "Test",
+  });
+  await first.waitUntilFinished(events, 5000);
+  // Avoid equal completion times at the eviction boundary.
+  await new Promise(resolve => setTimeout(resolve, 25));
+  for (let batch = 0; batch < 20; batch++) {
+    await Promise.all(Array.from({ length: 50 }, () => enqueueNotification({
+      type: "email", to: "test@example.test", subject: "Retention fixture", message: "Test",
+    })));
+  }
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    const counts = await queue.getJobCounts("waiting", "active", "completed");
+    if (counts.waiting === 0 && counts.active === 0 && counts.completed === 1000) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(await queue.getWaitingCount(), 0);
+  assert.equal(await queue.getActiveCount(), 0);
+  assert.equal(await queue.getCompletedCount(), 1000);
+  assert.equal(await queue.getJob(first.id), undefined);
+  assert.equal(await (await queue.getJob(failure.id)).getState(), "failed");
+});
+
 // This final test swaps the synthetic retry processor for the actual production
 // worker entry point, with only SMTP replaced by an in-memory delivery fixture.
 test("production worker validates persisted jobs and distinguishes transient and permanent SMTP failures", { timeout: 15000 }, async () => {
