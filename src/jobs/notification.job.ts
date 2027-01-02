@@ -7,6 +7,9 @@ export const notificationQueue = new Queue("notifications", {
     ...connection,
     enableOfflineQueue: false,
     maxRetriesPerRequest: 1,
+    // A connected Redis socket may stall without disconnecting. Bound producer
+    // command waits; do not impose this timeout on the blocking worker.
+    commandTimeout: 5000,
   },
   defaultJobOptions: {
     attempts: 3,

@@ -171,6 +171,39 @@ test("a slow delivery does not block a second HTTP enqueue", { timeout: 15000 },
   }
 });
 
+test("an HTTP enqueue fails promptly when connected Redis stalls", {
+  timeout: 15000, skip: process.platform === "win32",
+}, async () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/notify", require("../src/routes/notification.route").default);
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const post = subject => fetch(`http://127.0.0.1:${server.address().port}/notify`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ type: "email", to: "test@example.test", subject, message: "Local fixture" }),
+    signal: AbortSignal.timeout(8000),
+  });
+  try {
+    assert.equal(redis.kill("SIGSTOP"), true);
+    try {
+      const stalled = await post("Stalled fixture");
+      assert.equal(stalled.status, 503);
+      assert.deepEqual(await stalled.json(), { error: "Notification service temporarily unavailable" });
+    } finally {
+      redis.kill("SIGCONT");
+    }
+    const recovered = await post("After stall");
+    assert.equal(recovered.status, 202);
+    const { jobId } = await recovered.json();
+    const job = await queue.getJob(jobId);
+    assert.ok(job);
+    assert.equal(await job.waitUntilFinished(events, 5000), "delivered");
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
 test("production producer prunes old completed notifications but retains failures", { timeout: 30000 }, async () => {
   const { enqueueNotification } = require("../src/jobs/notification.job");
   const failure = await queue.add("send", { permanentFailure: true });

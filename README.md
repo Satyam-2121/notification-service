@@ -72,6 +72,8 @@ Workers consume jobs independently from the API server.
 ### Asynchronous Architecture
 
 The API responds after Redis confirms enqueueing, without waiting for delivery.
+Producer Redis commands time out after 5 seconds, even if the connected socket
+stalls. A timeout does not cancel a command Redis may already have received.
 
 ### Job Processing Flow
 
